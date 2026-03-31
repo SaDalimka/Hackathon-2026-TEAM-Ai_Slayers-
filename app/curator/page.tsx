@@ -9,23 +9,41 @@ interface Task { id: string; title: string; date: string; volunteers_needed: num
   description: string; city: string; skills_hard: string[] }
 interface Match { volunteer: { name: string; hard_skills: string[];
   email: string; similarity: number }; score: number; explanation: string }
+type Application = {
+  id: string
+  status: string
+  created_at: string
+  volunteer: {
+    id: string
+    name: string
+    email: string
+    hard_skills: string[]
+    soft_skills: string[]
+  } | null
+}
 
 function CuratorDashboardInner() {
   const searchParams = useSearchParams()
   const refreshKey = searchParams.get('refreshed') ?? ''
   const [tasks, setTasks] = useState<Task[]>([])
   const [matches, setMatches] = useState<Record<string, Match[]>>({})
+  const [applications, setApplications] = useState<Record<string, Application[]>>({})
+  const [loadingApps, setLoadingApps] = useState<string | null>(null)
   const [loadingMatch, setLoadingMatch] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [cronResult, setCronResult] = useState<string | null>(null)
 
-  useEffect(() => {
+  async function loadTasks() {
     setLoading(true)
     fetch('/api/tasks')
       .then(r => r.json())
       .then((data: unknown) => setTasks(Array.isArray(data) ? data : []))
       .catch(() => setTasks([]))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    void loadTasks()
   }, [refreshKey])
 
   async function findVolunteers(taskId: string) {
@@ -36,6 +54,41 @@ function CuratorDashboardInner() {
     const data = await res.json()
     setMatches(m => ({ ...m, [taskId]: data }))
     setLoadingMatch(null)
+  }
+
+  async function loadApplications(taskId: string) {
+    setLoadingApps(taskId)
+    try {
+      const res = await fetch(`/api/applications?taskId=${taskId}`)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data?.error ?? `Ошибка заявок (${res.status})`)
+      setApplications(a => ({ ...a, [taskId]: Array.isArray(data) ? data : [] }))
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Не удалось загрузить заявки')
+    } finally {
+      setLoadingApps(null)
+    }
+  }
+
+  async function deleteTask(taskId: string) {
+    const ok = confirm('Удалить задачу? Это действие нельзя отменить.')
+    if (!ok) return
+    try {
+      const res = await fetch(`/api/tasks?id=${taskId}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => null) as { error?: string } | null
+      if (!res.ok) throw new Error(data?.error ?? `Ошибка удаления (${res.status})`)
+      setTasks(t => t.filter(x => x.id !== taskId))
+      setApplications(a => {
+        const { [taskId]: _, ...rest } = a
+        return rest
+      })
+      setMatches(m => {
+        const { [taskId]: _, ...rest } = m
+        return rest
+      })
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Не удалось удалить задачу')
+    }
   }
 
   async function runCron() {
@@ -137,12 +190,69 @@ function CuratorDashboardInner() {
                       </div>
                     )}
                   </div>
-                  <button onClick={() => findVolunteers(task.id)}
-                    disabled={loadingMatch === task.id}
-                    className="btn-secondary" style={{ whiteSpace: 'nowrap' }}>
-                    {loadingMatch === task.id ? '🔍 Ищу...' : '🎯 Подобрать волонтёров'}
-                  </button>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <button onClick={() => findVolunteers(task.id)}
+                      disabled={loadingMatch === task.id}
+                      className="btn-secondary" style={{ whiteSpace: 'nowrap' }}>
+                      {loadingMatch === task.id ? '🔍 Ищу...' : '🎯 Подобрать волонтёров'}
+                    </button>
+                    <button
+                      onClick={() => void loadApplications(task.id)}
+                      disabled={loadingApps === task.id}
+                      className="btn-secondary"
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {loadingApps === task.id ? '👥 Загружаю...' : '👥 Заявки'}
+                    </button>
+                    <button
+                      onClick={() => void deleteTask(task.id)}
+                      className="btn-secondary"
+                      style={{ whiteSpace: 'nowrap', borderColor: '#FECACA', color: '#B91C1C' }}
+                    >
+                      🗑️ Удалить
+                    </button>
+                  </div>
                 </div>
+                {applications[task.id] && (
+                  <div style={{ marginTop: 16, borderTop: '1px solid #E4E4E7', paddingTop: 16 }}>
+                    <div className="section-title" style={{ fontSize: 14 }}>
+                      👥 Заявки
+                      <span style={{ fontSize: 11, color: '#71717A', fontWeight: 400 }}>
+                        {` (${applications[task.id].length})`}
+                      </span>
+                    </div>
+                    {applications[task.id].length === 0 ? (
+                      <div style={{ fontSize: 12, color: '#71717A' }}>Пока нет заявок.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {applications[task.id].map((a) => (
+                          <div key={a.id} className="trust-ui-box">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                              <div style={{ fontWeight: 700, fontSize: 14 }}>
+                                {a.volunteer?.name ?? 'Волонтёр'}
+                                {a.volunteer?.email && (
+                                  <span style={{ fontSize: 12, color: '#71717A', marginLeft: 8 }}>
+                                    {a.volunteer.email}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="badge" style={{ background: '#F4F4F5', color: '#374151' }}>
+                                {a.status}
+                              </span>
+                            </div>
+                            {a.volunteer?.hard_skills?.length ? (
+                              <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                {a.volunteer.hard_skills.slice(0, 10).map(s => (
+                                  <span key={s} className="tag">{s}</span>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {matches[task.id] && (
                   <div style={{ marginTop: 16, borderTop: '1px solid #E4E4E7',
                     paddingTop: 16 }}>

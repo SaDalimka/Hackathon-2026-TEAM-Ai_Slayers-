@@ -15,10 +15,50 @@ export default function TaskPage() {
   const { id } = useParams<{ id: string }>()
   const [task, setTask] = useState<Task | null>(null)
   const [showVerify, setShowVerify] = useState(false)
+  const [volunteerId, setVolunteerId] = useState<string | null>(null)
+  const [applyStatus, setApplyStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle')
+  const [applyMessage, setApplyMessage] = useState<string | null>(null)
 
   useEffect(() => {
     fetch(`/api/tasks?id=${id}`).then(r => r.json()).then(setTask)
   }, [id])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const stored = window.localStorage.getItem('volunteer_id')
+    setVolunteerId(stored)
+  }, [])
+
+  async function handleApply() {
+    if (!task) return
+    if (!volunteerId) {
+      setApplyStatus('error')
+      setApplyMessage('Сначала заполните профиль волонтёра, чтобы откликнуться.')
+      return
+    }
+    setApplyStatus('loading')
+    setApplyMessage(null)
+    try {
+      const res = await fetch('/api/applications', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ taskId: task.id, volunteerId }),
+      })
+      const data = await res.json()
+      if (!res.ok || data?.error) {
+        throw new Error(data?.error ?? `Ошибка отклика (${res.status})`)
+      }
+      if (data?.duplicate) {
+        setApplyMessage('Вы уже откликались на эту задачу.')
+      } else {
+        setApplyMessage('Отклик отправлен. Куратор увидит вашу заявку.')
+      }
+      setApplyStatus('ok')
+    } catch (e) {
+      setApplyStatus('error')
+      setApplyMessage(e instanceof Error ? e.message : 'Не удалось отправить отклик.')
+    }
+  }
 
   if (!task) return (
     <div style={{ display: 'flex' }}>
@@ -85,15 +125,30 @@ export default function TaskPage() {
               </div>
             )}
             <div style={{ marginTop: 16, display: 'flex', gap: 10 }}>
-              <button className="btn-primary" style={{ flex: 1,
-                justifyContent: 'center' }}>
-                🙋 Откликнуться на задачу
+              <button
+                onClick={() => void handleApply()}
+                disabled={applyStatus === 'loading'}
+                className="btn-primary"
+                style={{ flex: 1, justifyContent: 'center' }}
+              >
+                {applyStatus === 'loading' ? '⏳ Отправляю...' : '🙋 Откликнуться на задачу'}
               </button>
               <button onClick={() => setShowVerify(!showVerify)}
                 className="btn-secondary">
                 📸 Загрузить фото
               </button>
             </div>
+            {applyMessage && (
+              <div
+                style={{
+                  marginTop: 10,
+                  fontSize: 12,
+                  color: applyStatus === 'ok' ? '#059669' : '#DC2626',
+                }}
+              >
+                {applyMessage}
+              </div>
+            )}
           </div>
           {showVerify && (
             <div style={{ marginBottom: 20 }}>

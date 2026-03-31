@@ -16,21 +16,30 @@ export default function VolunteerProfilePage() {
 
   async function handleSave() {
     setSaving(true)
-    const res = await fetch('/api/volunteers', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        ...form,
-        hard_skills: form.hard_skills.split(',').map(s => s.trim()).filter(Boolean),
-        soft_skills: form.soft_skills.split(',').map(s => s.trim()).filter(Boolean),
-        interests: form.interests.split(',').map(s => s.trim()).filter(Boolean),
-      }),
-    })
-    setSaving(false)
-    if (res.ok) {
-      const data = await res.json()
-      localStorage.setItem('volunteer_id', data.id)
-      router.push('/volunteer')
-    } else alert('Ошибка при сохранении')
+    try {
+      const res = await fetch('/api/volunteers', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...form,
+          hard_skills: form.hard_skills.split(',').map(s => s.trim()).filter(Boolean),
+          soft_skills: form.soft_skills.split(',').map(s => s.trim()).filter(Boolean),
+          interests: form.interests.split(',').map(s => s.trim()).filter(Boolean),
+        }),
+      })
+      setSaving(false)
+      if (res.ok) {
+        const data = await res.json()
+        localStorage.setItem('volunteer_id', data.id)
+        router.push('/volunteer')
+      } else {
+        const data = await res.json().catch(() => null) as { error?: string } | null
+        alert(data?.error ?? `Ошибка при сохранении профиля (${res.status})`)
+      }
+    } catch (e) {
+      setSaving(false)
+      alert(e instanceof Error ? e.message : 'Не удалось сохранить профиль')
+    }
   }
 
   return (
@@ -67,9 +76,21 @@ export default function VolunteerProfilePage() {
                 </div>
               ))}
               {[
-                ['hard_skills', 'Hard skills (через запятую)', 'JavaScript, Python, Photoshop'],
-                ['soft_skills', 'Soft skills (через запятую)', 'Коммуникация, Организация, Лидерство'],
-                ['interests', 'Интересы (через запятую)', 'Экология, Образование, Спорт'],
+                [
+                  'hard_skills',
+                  'Навыки (что именно умеете делать руками, через запятую)',
+                  'Работа с детьми, Помощь пожилым, Уборка территории',
+                ],
+                [
+                  'soft_skills',
+                  'Личные качества (через запятую)',
+                  'Коммуникабельность, Ответственность, Умение работать в команде',
+                ],
+                [
+                  'interests',
+                  'Интересы (через запятую)',
+                  'Экология, Животные, Образование, Социальные проекты',
+                ],
               ].map(([k, label, placeholder]) => (
                 <div key={k}>
                   <label style={{ fontSize: 13, fontWeight: 600, color: '#374151',
